@@ -216,30 +216,21 @@ a { text-decoration: none !important; }
     color: white;
     background-color: #141414;
     width: 100%;
-    min-height: 520px;
-    height: clamp(520px, 48vw, 680px);
-    max-height: 80vh;
+    max-width: 2400px;
+    margin: 0 auto;
+    aspect-ratio: 3 / 2;
+    height: auto;
 }
 .hero-banner-wrapper {
     position: relative;
     width: 100%;
+    background-color: #141414;
 }
-/* Dual-Layer Ambient Background: blurred desktop banner fills surrounding horizontal space */
+/* Disable ambient background blur dependency */
 .hero-ambient-bg {
-    position: absolute;
-    top: -24px;
-    left: -24px;
-    right: -24px;
-    bottom: -24px;
-    background-size: cover;
-    background-position: center;
-    filter: blur(30px) brightness(0.65);
-    transform: scale(1.08);
-    z-index: 1;
-    pointer-events: none;
-    opacity: 0.85;
+    display: none !important;
 }
-/* Foreground Picture Container: centered, full container bounds */
+/* Foreground Picture Container: full container bounds */
 .hero-picture {
     position: absolute;
     top: 0;
@@ -259,8 +250,6 @@ a { text-decoration: none !important; }
     object-fit: contain;
     object-position: center;
     display: block;
-    max-width: 100%;
-    max-height: 100%;
 }
 .hero-overlay {
     position: absolute;
@@ -288,10 +277,6 @@ a { text-decoration: none !important; }
     text-shadow: 1px 1px 4px rgba(0,0,0,0.5);
 }
 @media (max-width: 991px) {
-    .hero-section {
-        min-height: 460px;
-        height: clamp(460px, 52vw, 560px);
-    }
     .hero-content h1 { font-size: 2.2rem; }
     .hero-content p { font-size: 1.05rem; }
 }
@@ -304,7 +289,7 @@ a { text-decoration: none !important; }
         max-height: none;
     }
     .hero-ambient-bg {
-        display: none;
+        display: none !important;
     }
     .hero-bg-img {
         object-fit: contain;

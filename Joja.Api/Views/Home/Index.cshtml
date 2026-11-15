@@ -15,25 +15,40 @@
                 var banner = Model.Banners.ElementAt(i);
                 var desktopImg = !string.IsNullOrEmpty(banner.ImageUrl) ? banner.ImageUrl : banner.MobileImageUrl;
                 var mobileImg = !string.IsNullOrEmpty(banner.MobileImageUrl) ? banner.MobileImageUrl : banner.ImageUrl;
+                var hasTitle = !string.IsNullOrWhiteSpace(banner.Title) && banner.Title.Trim() != ".";
+                var hasSubtitle = !string.IsNullOrWhiteSpace(banner.Subtitle) && banner.Subtitle.Trim() != ".";
+                var rawLink = (banner.LinkUrl ?? "").Trim();
+                var isInvalidCta = rawLink == "#" || rawLink.StartsWith("#http://", StringComparison.OrdinalIgnoreCase) || rawLink.StartsWith("#https://", StringComparison.OrdinalIgnoreCase);
+                var hasCta = !string.IsNullOrWhiteSpace(rawLink) && !isInvalidCta;
+                var hasContent = hasTitle || hasSubtitle || hasCta;
+
                 <div class="carousel-item @(i == 0 ? "active" : "")">
                     <div class="hero-section hero-banner-wrapper">
-                        <div class="hero-ambient-bg" style="background-image: url('@desktopImg');"></div>
                         <picture class="hero-picture">
                             @if (!string.IsNullOrEmpty(mobileImg))
                             {
                                 <source media="(max-width: 768px)" srcset="@mobileImg">
                             }
-                            <img src="@desktopImg" alt="@banner.Title" class="hero-bg-img" loading="@(i == 0 ? "eager" : "lazy")" />
+                            <img src="@desktopImg" alt="@(hasTitle ? banner.Title : "JOJA")" class="hero-bg-img" loading="@(i == 0 ? "eager" : "lazy")" />
                         </picture>
-                        <div class="hero-overlay"></div>
-                        <div class="container hero-content">
-                            <h1>@banner.Title</h1>
-                            <p>@banner.Subtitle</p>
-                            @if (!string.IsNullOrEmpty(banner.LinkUrl) && banner.LinkUrl != "#")
-                            {
-                                <a href="@banner.LinkUrl" class="btn-joja-primary mt-3">@(ViewBag.ShopNow ?? "Shop Now")</a>
-                            }
-                        </div>
+                        @if (hasContent)
+                        {
+                            <div class="hero-overlay"></div>
+                            <div class="container hero-content">
+                                @if (hasTitle)
+                                {
+                                    <h1>@banner.Title</h1>
+                                }
+                                @if (hasSubtitle)
+                                {
+                                    <p>@banner.Subtitle</p>
+                                }
+                                @if (hasCta)
+                                {
+                                    <a href="@rawLink" class="btn-joja-primary mt-3">@(ViewBag.ShopNow ?? "Shop Now")</a>
+                                }
+                            </div>
+                        }
                     </div>
                 </div>
             }
@@ -173,30 +188,30 @@ else
                                 <a href="/Home/Details/@item.Id">
                                     <h5 class="product-title">@item.Name</h5>
                                 </a>
-                                <div class="product-price-row">
-                                    <div class="product-price">
-                                        @if (item.OriginalPrice.HasValue && item.OriginalPrice > item.Price)
-                                        {
-                                            <span class="old-price">@item.OriginalPrice.Value EGP</span>
-                                        }
-                                        <span class="new-price">@item.Price EGP</span>
-                                    </div>
-                                    <div class="product-card-actions-row">
-                                        <button type="button" class="btn-action-icon btn-add-cart-icon" onclick="addToCartAjax(@item.Id, 1, null)" title="Add to Cart">
-                                            <i class="fas fa-shopping-cart"></i>
-                                        </button>
-                                        <button type="button" class="btn-action-icon btn-wishlist-icon wishlist-btn" data-product-id="@item.Id" onclick="toggleWishlist(event, @item.Id, this)" title="Add to Wishlist">
-                                            <i class="far fa-heart"></i>
-                                        </button>
-                                    </div>
+                            <div class="product-price-row">
+                                <div class="product-price">
+                                    @if (item.OriginalPrice.HasValue && item.OriginalPrice > item.Price)
+                                    {
+                                        <span class="old-price">@item.OriginalPrice.Value EGP</span>
+                                    }
+                                    <span class="new-price">@item.Price EGP</span>
+                                </div>
+                                <div class="product-card-actions-row">
+                                    <button type="button" class="btn-action-icon btn-add-cart-icon" onclick="addToCartAjax(@item.Id, 1, null)" title="Add to Cart">
+                                        <i class="fas fa-shopping-cart"></i>
+                                    </button>
+                                    <button type="button" class="btn-action-icon btn-wishlist-icon wishlist-btn" data-product-id="@item.Id" onclick="toggleWishlist(event, @item.Id, this)" title="Add to Wishlist">
+                                        <i class="far fa-heart"></i>
+                                    </button>
                                 </div>
                             </div>
                         </div>
-                    }
-                </div>
+                    </div>
+                }
             </div>
         </div>
-    }
+    </div>
+}
 }
 
 <!-- ========================
@@ -281,8 +296,6 @@ else
         }
     });
 </script>
-
-
 
 @section Scripts {
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>

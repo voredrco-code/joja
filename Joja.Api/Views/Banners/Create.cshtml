@@ -9,7 +9,7 @@
     <p class="text-muted">Upload independent desktop and mobile hero banner images for optimal display across all devices.</p>
     <hr />
     <form asp-action="Create" enctype="multipart/form-data">
-        <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+        <div asp-validation-summary="All" class="alert alert-danger mb-3" style="display: @(ViewData.ModelState.IsValid ? "none" : "block");"></div>
 
         <div class="row">
             <!-- Desktop Banner -->
@@ -17,7 +17,9 @@
                 <div class="card p-3 h-100 border-1">
                     <h5 class="fw-bold" style="color: #78233d;">🖥️ Desktop Banner Image *</h5>
                     <p class="small text-muted mb-2">Recommended size: <strong>2400 × 1600 px</strong> (Landscape, 3:2 aspect ratio)</p>
-                    <input type="file" name="ImageFile" id="desktopImageInput" class="form-control mb-3" accept="image/*" required />
+                    <input type="file" name="ImageFile" id="desktopImageInput" class="form-control mb-1" accept="image/*" required />
+                    <span asp-validation-for="ImageUrl" class="text-danger small d-block mb-2"></span>
+                    @Html.ValidationMessage("ImageFile", new { @class = "text-danger small d-block mb-2" })
                     
                     <div style="background:#f8f9fa; border:1px dashed #ccc; border-radius:6px; min-height:120px; display:flex; align-items:center; justify-content:center; overflow:hidden;">
                         <img id="desktopPreview" src="#" alt="Desktop Preview" style="display:none; width:100%; max-height:160px; object-fit:cover;" />
@@ -31,7 +33,9 @@
                 <div class="card p-3 h-100 border-1">
                     <h5 class="fw-bold" style="color: #78233d;">📱 Mobile Banner Image</h5>
                     <p class="small text-muted mb-2">Recommended size: <strong>1200 × 1600 px</strong> (Portrait, 3:4 aspect ratio). Fallback uses desktop image if empty.</p>
-                    <input type="file" name="MobileImageFile" id="mobileImageInput" class="form-control mb-3" accept="image/*" />
+                    <input type="file" name="MobileImageFile" id="mobileImageInput" class="form-control mb-1" accept="image/*" />
+                    <span asp-validation-for="MobileImageUrl" class="text-danger small d-block mb-2"></span>
+                    @Html.ValidationMessage("MobileImageFile", new { @class = "text-danger small d-block mb-2" })
 
                     <div style="background:#f8f9fa; border:1px dashed #ccc; border-radius:6px; min-height:120px; display:flex; align-items:center; justify-content:center; overflow:hidden;">
                         <img id="mobilePreview" src="#" alt="Mobile Preview" style="display:none; max-width:120px; max-height:160px; object-fit:cover;" />
@@ -45,21 +49,21 @@
             <h5 class="fw-bold mb-3">Banner Details & Optional Video</h5>
 
             <div class="form-group mb-3">
-                <label asp-for="Title" class="control-label fw-bold"></label>
-                <input asp-for="Title" class="form-control" placeholder="Headline text" />
+                <label asp-for="Title" class="control-label fw-bold">Title (Optional)</label>
+                <input asp-for="Title" class="form-control" placeholder="Leave empty for image-only banner" />
                 <span asp-validation-for="Title" class="text-danger"></span>
             </div>
 
             <div class="form-group mb-3">
-                <label asp-for="Subtitle" class="control-label fw-bold"></label>
-                <input asp-for="Subtitle" class="form-control" placeholder="Sub-headline or description" />
+                <label asp-for="Subtitle" class="control-label fw-bold">Subtitle (Optional)</label>
+                <input asp-for="Subtitle" class="form-control" placeholder="Leave empty for image-only banner" />
                 <span asp-validation-for="Subtitle" class="text-danger"></span>
             </div>
 
             <div class="row">
                 <div class="col-md-6 mb-3">
-                    <label asp-for="LinkUrl" class="control-label fw-bold">Link URL (optional)</label>
-                    <input asp-for="LinkUrl" class="form-control" value="#" placeholder="/Home/Shop or #" />
+                    <label asp-for="LinkUrl" class="control-label fw-bold">Link URL (Optional)</label>
+                    <input asp-for="LinkUrl" class="form-control" placeholder="/Home/Shop or https://... (leave empty for none)" />
                     <span asp-validation-for="LinkUrl" class="text-danger"></span>
                 </div>
 

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Joja.Api.Data;
 using Joja.Api.Models;
 using CloudinaryDotNet;
@@ -18,13 +19,16 @@ namespace Joja.Api.Controllers
     {
         private readonly ApplicationDbContext _context;
         private readonly Cloudinary _cloudinary;
+        private readonly IMemoryCache? _cache;
+        private const string BannersCacheKey = "BannersCache";
         private static readonly string[] AllowedImageExtensions = { ".jpg", ".jpeg", ".png", ".webp", ".gif" };
         private const long MaxImageSizeBytes = 8 * 1024 * 1024; // 8 MB
         private const long MaxVideoSizeBytes = 50 * 1024 * 1024; // 50 MB
 
-        public BannersController(ApplicationDbContext context, IConfiguration config)
+        public BannersController(ApplicationDbContext context, IConfiguration config, IMemoryCache? cache = null)
         {
             _context = context;
+            _cache = cache;
             var cloudName = config["Cloudinary:CloudName"] ?? config["Cloudinary__CloudName"];
             var apiKey = config["Cloudinary:ApiKey"] ?? config["Cloudinary__ApiKey"];
             var apiSecret = config["Cloudinary:ApiSecret"] ?? config["Cloudinary__ApiSecret"];
@@ -33,10 +37,15 @@ namespace Joja.Api.Controllers
             _cloudinary = new Cloudinary(account);
         }
 
+        private void InvalidateBannersCache()
+        {
+            _cache?.Remove(BannersCacheKey);
+        }
+
         // GET: Banners
         public async Task<IActionResult> Index()
         {
-            return View(await _context.Banners.ToListAsync());
+            return View(await _context.Banners.OrderBy(b => b.DisplayOrder).ToListAsync());
         }
 
         // GET: Banners/Create
@@ -51,8 +60,48 @@ namespace Joja.Api.Controllers
         public async Task<IActionResult> Create(Banner banner, IFormFile? ImageFile, IFormFile? MobileImageFile, IFormFile? VideoFile)
         {
             if (banner == null) banner = new Banner();
-            banner.Subtitle = banner.Subtitle ?? " ";
-            banner.Title = banner.Title ?? " ";
+
+            // Sanitize optional Title & Subtitle: treat empty or "." as empty string
+            if (string.IsNullOrWhiteSpace(banner.Title) || banner.Title.Trim() == ".")
+            {
+                banner.Title = string.Empty;
+            }
+            else
+            {
+                banner.Title = banner.Title.Trim();
+            }
+
+            if (string.IsNullOrWhiteSpace(banner.Subtitle) || banner.Subtitle.Trim() == ".")
+            {
+                banner.Subtitle = string.Empty;
+            }
+            else
+            {
+                banner.Subtitle = banner.Subtitle.Trim();
+            }
+
+            // Sanitize LinkUrl: remove accidental leading "#" before "http"
+            if (!string.IsNullOrWhiteSpace(banner.LinkUrl))
+            {
+                var trimmed = banner.LinkUrl.Trim();
+                if (trimmed.StartsWith("#http://", StringComparison.OrdinalIgnoreCase) || 
+                    trimmed.StartsWith("#https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    trimmed = trimmed.Substring(1);
+                }
+                banner.LinkUrl = trimmed;
+            }
+            else
+            {
+                banner.LinkUrl = "#";
+            }
+
+            // Remove model binding errors for optional fields
+            ModelState.Remove(nameof(Banner.Title));
+            ModelState.Remove(nameof(Banner.Subtitle));
+            ModelState.Remove(nameof(Banner.ImageUrl));
+            ModelState.Remove(nameof(Banner.MobileImageUrl));
+            ModelState.Remove(nameof(Banner.LinkUrl));
 
             // Validate Desktop Image
             if (ImageFile != null && ImageFile.Length > 0)
@@ -60,12 +109,20 @@ namespace Joja.Api.Controllers
                 var ext = Path.GetExtension(ImageFile.FileName).ToLowerInvariant();
                 if (!AllowedImageExtensions.Contains(ext))
                 {
+                    ModelState.AddModelError("ImageFile", "Desktop file must be a valid image (.jpg, .jpeg, .png, .webp).");
                     ModelState.AddModelError("ImageUrl", "Desktop file must be a valid image (.jpg, .jpeg, .png, .webp).");
                 }
                 if (ImageFile.Length > MaxImageSizeBytes)
                 {
-                    ModelState.AddModelError("ImageUrl", "Desktop image cannot exceed 8 MB.");
+                    var msg = $"Desktop image cannot exceed {MaxImageSizeBytes / (1024 * 1024)} MB. (Selected: {(ImageFile.Length / (1024.0 * 1024.0)):0.1} MB)";
+                    ModelState.AddModelError("ImageFile", msg);
+                    ModelState.AddModelError("ImageUrl", msg);
                 }
+            }
+            else if (VideoFile == null || VideoFile.Length == 0)
+            {
+                ModelState.AddModelError("ImageFile", "Please upload a desktop banner image.");
+                ModelState.AddModelError("ImageUrl", "Please upload a desktop banner image.");
             }
 
             // Validate Mobile Image
@@ -74,18 +131,21 @@ namespace Joja.Api.Controllers
                 var ext = Path.GetExtension(MobileImageFile.FileName).ToLowerInvariant();
                 if (!AllowedImageExtensions.Contains(ext))
                 {
+                    ModelState.AddModelError("MobileImageFile", "Mobile file must be a valid image (.jpg, .jpeg, .png, .webp).");
                     ModelState.AddModelError("MobileImageUrl", "Mobile file must be a valid image (.jpg, .jpeg, .png, .webp).");
                 }
                 if (MobileImageFile.Length > MaxImageSizeBytes)
                 {
-                    ModelState.AddModelError("MobileImageUrl", "Mobile image cannot exceed 8 MB.");
+                    var msg = $"Mobile image cannot exceed {MaxImageSizeBytes / (1024 * 1024)} MB. (Selected: {(MobileImageFile.Length / (1024.0 * 1024.0)):0.1} MB)";
+                    ModelState.AddModelError("MobileImageFile", msg);
+                    ModelState.AddModelError("MobileImageUrl", msg);
                 }
             }
 
             // Validate Video
             if (VideoFile != null && VideoFile.Length > 0 && VideoFile.Length > MaxVideoSizeBytes)
             {
-                ModelState.AddModelError("VideoUrl", "Video cannot exceed 50 MB.");
+                ModelState.AddModelError("VideoFile", $"Video cannot exceed {MaxVideoSizeBytes / (1024 * 1024)} MB.");
             }
 
             if (!ModelState.IsValid)
@@ -108,6 +168,12 @@ namespace Joja.Api.Controllers
                             Folder = "joja/banners/desktop"
                         };
                         var uploadResult = await _cloudinary.UploadAsync(uploadParams);
+                        if (uploadResult.Error != null)
+                        {
+                            ModelState.AddModelError("ImageFile", $"Cloudinary desktop upload failed: {uploadResult.Error.Message}");
+                            ModelState.AddModelError("ImageUrl", $"Cloudinary desktop upload failed: {uploadResult.Error.Message}");
+                            return View(banner);
+                        }
                         banner.ImageUrl = uploadResult.SecureUrl?.ToString();
                     }
                 }
@@ -125,16 +191,18 @@ namespace Joja.Api.Controllers
                             Folder = "joja/banners/mobile"
                         };
                         var uploadResult = await _cloudinary.UploadAsync(uploadParams);
+                        if (uploadResult.Error != null)
+                        {
+                            ModelState.AddModelError("MobileImageFile", $"Cloudinary mobile upload failed: {uploadResult.Error.Message}");
+                            ModelState.AddModelError("MobileImageUrl", $"Cloudinary mobile upload failed: {uploadResult.Error.Message}");
+                            return View(banner);
+                        }
                         banner.MobileImageUrl = uploadResult.SecureUrl?.ToString();
                     }
                 }
 
-                // Fallbacks: if one is uploaded and the other is empty
-                if (string.IsNullOrEmpty(banner.ImageUrl) && !string.IsNullOrEmpty(banner.MobileImageUrl))
-                {
-                    banner.ImageUrl = banner.MobileImageUrl;
-                }
-                else if (string.IsNullOrEmpty(banner.MobileImageUrl) && !string.IsNullOrEmpty(banner.ImageUrl))
+                // On Create: if mobile image is empty, fall back to desktop image. Never overwrite desktop with mobile.
+                if (string.IsNullOrEmpty(banner.MobileImageUrl) && !string.IsNullOrEmpty(banner.ImageUrl))
                 {
                     banner.MobileImageUrl = banner.ImageUrl;
                 }
@@ -152,6 +220,11 @@ namespace Joja.Api.Controllers
                             Folder = "joja/banners/videos"
                         };
                         var uploadResult = await _cloudinary.UploadAsync(uploadParams);
+                        if (uploadResult.Error != null)
+                        {
+                            ModelState.AddModelError("VideoFile", $"Cloudinary video upload failed: {uploadResult.Error.Message}");
+                            return View(banner);
+                        }
                         banner.VideoUrl = uploadResult.SecureUrl?.ToString();
                         banner.BannerType = "Video";
                     }
@@ -164,6 +237,7 @@ namespace Joja.Api.Controllers
 
                 _context.Add(banner);
                 await _context.SaveChangesAsync();
+                InvalidateBannersCache();
                 return RedirectToAction(nameof(Index));
             }
             catch (Exception ex)
@@ -195,9 +269,42 @@ namespace Joja.Api.Controllers
         {
             if (banner == null) banner = new Banner();
             if (id != banner.Id) return NotFound();
+
+            var existingBanner = await _context.Banners.FirstOrDefaultAsync(b => b.Id == id);
+            if (existingBanner == null) return NotFound();
             
-            banner.Subtitle = banner.Subtitle ?? " ";
-            banner.Title = banner.Title ?? " ";
+            // Sanitize optional Title & Subtitle: treat empty or "." as empty string
+            string sanitizedTitle = string.Empty;
+            if (!string.IsNullOrWhiteSpace(banner.Title) && banner.Title.Trim() != ".")
+            {
+                sanitizedTitle = banner.Title.Trim();
+            }
+
+            string sanitizedSubtitle = string.Empty;
+            if (!string.IsNullOrWhiteSpace(banner.Subtitle) && banner.Subtitle.Trim() != ".")
+            {
+                sanitizedSubtitle = banner.Subtitle.Trim();
+            }
+
+            // Sanitize LinkUrl: remove accidental leading "#" before "http"
+            string sanitizedLinkUrl = "#";
+            if (!string.IsNullOrWhiteSpace(banner.LinkUrl))
+            {
+                var trimmed = banner.LinkUrl.Trim();
+                if (trimmed.StartsWith("#http://", StringComparison.OrdinalIgnoreCase) || 
+                    trimmed.StartsWith("#https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    trimmed = trimmed.Substring(1);
+                }
+                sanitizedLinkUrl = trimmed;
+            }
+
+            // Remove model binding errors for optional fields
+            ModelState.Remove(nameof(Banner.Title));
+            ModelState.Remove(nameof(Banner.Subtitle));
+            ModelState.Remove(nameof(Banner.ImageUrl));
+            ModelState.Remove(nameof(Banner.MobileImageUrl));
+            ModelState.Remove(nameof(Banner.LinkUrl));
 
             // Validate Desktop Image
             if (ImageFile != null && ImageFile.Length > 0)
@@ -205,11 +312,14 @@ namespace Joja.Api.Controllers
                 var ext = Path.GetExtension(ImageFile.FileName).ToLowerInvariant();
                 if (!AllowedImageExtensions.Contains(ext))
                 {
+                    ModelState.AddModelError("ImageFile", "Desktop file must be a valid image (.jpg, .jpeg, .png, .webp).");
                     ModelState.AddModelError("ImageUrl", "Desktop file must be a valid image (.jpg, .jpeg, .png, .webp).");
                 }
                 if (ImageFile.Length > MaxImageSizeBytes)
                 {
-                    ModelState.AddModelError("ImageUrl", "Desktop image cannot exceed 8 MB.");
+                    var msg = $"Desktop image cannot exceed {MaxImageSizeBytes / (1024 * 1024)} MB. (Selected: {(ImageFile.Length / (1024.0 * 1024.0)):0.1} MB)";
+                    ModelState.AddModelError("ImageFile", msg);
+                    ModelState.AddModelError("ImageUrl", msg);
                 }
             }
 
@@ -219,29 +329,33 @@ namespace Joja.Api.Controllers
                 var ext = Path.GetExtension(MobileImageFile.FileName).ToLowerInvariant();
                 if (!AllowedImageExtensions.Contains(ext))
                 {
+                    ModelState.AddModelError("MobileImageFile", "Mobile file must be a valid image (.jpg, .jpeg, .png, .webp).");
                     ModelState.AddModelError("MobileImageUrl", "Mobile file must be a valid image (.jpg, .jpeg, .png, .webp).");
                 }
                 if (MobileImageFile.Length > MaxImageSizeBytes)
                 {
-                    ModelState.AddModelError("MobileImageUrl", "Mobile image cannot exceed 8 MB.");
+                    var msg = $"Mobile image cannot exceed {MaxImageSizeBytes / (1024 * 1024)} MB. (Selected: {(MobileImageFile.Length / (1024.0 * 1024.0)):0.1} MB)";
+                    ModelState.AddModelError("MobileImageFile", msg);
+                    ModelState.AddModelError("MobileImageUrl", msg);
                 }
             }
 
             // Validate Video
             if (VideoFile != null && VideoFile.Length > 0 && VideoFile.Length > MaxVideoSizeBytes)
             {
-                ModelState.AddModelError("VideoUrl", "Video cannot exceed 50 MB.");
+                ModelState.AddModelError("VideoFile", $"Video cannot exceed {MaxVideoSizeBytes / (1024 * 1024)} MB.");
             }
 
             if (!ModelState.IsValid)
             {
+                banner.ImageUrl = existingBanner.ImageUrl;
+                banner.MobileImageUrl = existingBanner.MobileImageUrl;
+                banner.VideoUrl = existingBanner.VideoUrl;
                 return View(banner);
             }
 
             try
             {
-                var existingBanner = await _context.Banners.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id);
-
                 // Desktop Image Upload / Retain
                 if (ImageFile != null && ImageFile.Length > 0)
                 {
@@ -255,12 +369,16 @@ namespace Joja.Api.Controllers
                             Folder = "joja/banners/desktop"
                         };
                         var uploadResult = await _cloudinary.UploadAsync(uploadParams);
-                        banner.ImageUrl = uploadResult.SecureUrl?.ToString();
+                        if (uploadResult.Error != null)
+                        {
+                            ModelState.AddModelError("ImageFile", $"Cloudinary desktop upload failed: {uploadResult.Error.Message}");
+                            ModelState.AddModelError("ImageUrl", $"Cloudinary desktop upload failed: {uploadResult.Error.Message}");
+                            banner.ImageUrl = existingBanner.ImageUrl;
+                            banner.MobileImageUrl = existingBanner.MobileImageUrl;
+                            return View(banner);
+                        }
+                        existingBanner.ImageUrl = uploadResult.SecureUrl?.ToString();
                     }
-                }
-                else if (existingBanner != null)
-                {
-                    banner.ImageUrl = existingBanner.ImageUrl;
                 }
 
                 // Mobile Image Upload / Retain
@@ -276,22 +394,16 @@ namespace Joja.Api.Controllers
                             Folder = "joja/banners/mobile"
                         };
                         var uploadResult = await _cloudinary.UploadAsync(uploadParams);
-                        banner.MobileImageUrl = uploadResult.SecureUrl?.ToString();
+                        if (uploadResult.Error != null)
+                        {
+                            ModelState.AddModelError("MobileImageFile", $"Cloudinary mobile upload failed: {uploadResult.Error.Message}");
+                            ModelState.AddModelError("MobileImageUrl", $"Cloudinary mobile upload failed: {uploadResult.Error.Message}");
+                            banner.ImageUrl = existingBanner.ImageUrl;
+                            banner.MobileImageUrl = existingBanner.MobileImageUrl;
+                            return View(banner);
+                        }
+                        existingBanner.MobileImageUrl = uploadResult.SecureUrl?.ToString();
                     }
-                }
-                else if (existingBanner != null)
-                {
-                    banner.MobileImageUrl = existingBanner.MobileImageUrl;
-                }
-
-                // Fallbacks: if one is set and the other is empty
-                if (string.IsNullOrEmpty(banner.ImageUrl) && !string.IsNullOrEmpty(banner.MobileImageUrl))
-                {
-                    banner.ImageUrl = banner.MobileImageUrl;
-                }
-                else if (string.IsNullOrEmpty(banner.MobileImageUrl) && !string.IsNullOrEmpty(banner.ImageUrl))
-                {
-                    banner.MobileImageUrl = banner.ImageUrl;
                 }
 
                 // Video Upload / Retain
@@ -307,27 +419,43 @@ namespace Joja.Api.Controllers
                             Folder = "joja/banners/videos"
                         };
                         var uploadResult = await _cloudinary.UploadAsync(uploadParams);
-                        banner.VideoUrl = uploadResult.SecureUrl?.ToString();
-                        banner.BannerType = "Video";
+                        if (uploadResult.Error != null)
+                        {
+                            ModelState.AddModelError("VideoFile", $"Cloudinary video upload failed: {uploadResult.Error.Message}");
+                            banner.ImageUrl = existingBanner.ImageUrl;
+                            banner.MobileImageUrl = existingBanner.MobileImageUrl;
+                            return View(banner);
+                        }
+                        existingBanner.VideoUrl = uploadResult.SecureUrl?.ToString();
+                        existingBanner.BannerType = "Video";
                     }
                 }
-                else if (existingBanner != null)
+
+                // Update scalar properties on tracked existingBanner
+                existingBanner.Title = sanitizedTitle;
+                existingBanner.Subtitle = sanitizedSubtitle;
+                existingBanner.LinkUrl = sanitizedLinkUrl;
+                existingBanner.DisplayOrder = banner.DisplayOrder;
+
+                if (string.IsNullOrEmpty(existingBanner.ImageUrl))
                 {
-                    banner.VideoUrl = existingBanner.VideoUrl;
+                    existingBanner.ImageUrl = " ";
                 }
 
-                if (string.IsNullOrEmpty(banner.ImageUrl))
-                {
-                    banner.ImageUrl = " ";
-                }
-
-                _context.Update(banner);
                 await _context.SaveChangesAsync();
+                InvalidateBannersCache();
                 return RedirectToAction(nameof(Index));
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError("", $"Update Error: {ex.Message}");
+                var msg = ex.Message;
+                if (ex.InnerException != null)
+                {
+                    msg += " | Inner: " + ex.InnerException.Message;
+                }
+                ModelState.AddModelError("", $"Update Error: {msg}");
+                banner.ImageUrl = existingBanner.ImageUrl;
+                banner.MobileImageUrl = existingBanner.MobileImageUrl;
                 return View(banner);
             }
         }
@@ -342,6 +470,7 @@ namespace Joja.Api.Controllers
             {
                 _context.Banners.Remove(banner);
                 await _context.SaveChangesAsync();
+                InvalidateBannersCache();
             }
             return RedirectToAction(nameof(Index));
         }
@@ -369,6 +498,7 @@ namespace Joja.Api.Controllers
                 _context.Update(current);
                 _context.Update(above);
                 await _context.SaveChangesAsync();
+                InvalidateBannersCache();
             }
             return RedirectToAction(nameof(Index));
         }
@@ -396,6 +526,7 @@ namespace Joja.Api.Controllers
                 _context.Update(current);
                 _context.Update(below);
                 await _context.SaveChangesAsync();
+                InvalidateBannersCache();
             }
             return RedirectToAction(nameof(Index));
         }
@@ -415,6 +546,7 @@ namespace Joja.Api.Controllers
                     banner.DisplayOrder = i + 1;
             }
             await _context.SaveChangesAsync();
+            InvalidateBannersCache();
             return Json(new { success = true });
         }
     }
