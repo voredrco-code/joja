@@ -19,11 +19,15 @@
                 var hasSubtitle = !string.IsNullOrWhiteSpace(banner.Subtitle) && banner.Subtitle.Trim() != ".";
                 var rawLink = (banner.LinkUrl ?? "").Trim();
                 var isInvalidCta = rawLink == "#" || rawLink.StartsWith("#http://", StringComparison.OrdinalIgnoreCase) || rawLink.StartsWith("#https://", StringComparison.OrdinalIgnoreCase);
-                var hasCta = !string.IsNullOrWhiteSpace(rawLink) && !isInvalidCta;
-                var hasContent = hasTitle || hasSubtitle || hasCta;
+                var hasLink = !string.IsNullOrWhiteSpace(rawLink) && !isInvalidCta;
+                var hasContent = hasTitle || hasSubtitle;
 
                 <div class="carousel-item @(i == 0 ? "active" : "")">
                     <div class="hero-section hero-banner-wrapper">
+                        @if (hasLink)
+                        {
+                            <a href="@rawLink" class="hero-link-overlay" style="position: absolute; inset: 0; z-index: 3; display: block;" aria-label="@(hasTitle ? banner.Title : "JOJA")"></a>
+                        }
                         <picture class="hero-picture">
                             @if (!string.IsNullOrEmpty(mobileImg))
                             {
@@ -34,7 +38,7 @@
                         @if (hasContent)
                         {
                             <div class="hero-overlay"></div>
-                            <div class="container hero-content">
+                            <div class="container hero-content" style="pointer-events: none;">
                                 @if (hasTitle)
                                 {
                                     <h1>@banner.Title</h1>
@@ -42,10 +46,6 @@
                                 @if (hasSubtitle)
                                 {
                                     <p>@banner.Subtitle</p>
-                                }
-                                @if (hasCta)
-                                {
-                                    <a href="@rawLink" class="btn-joja-primary mt-3">@(ViewBag.ShopNow ?? "Shop Now")</a>
                                 }
                             </div>
                         }

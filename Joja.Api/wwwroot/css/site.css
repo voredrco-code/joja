@@ -218,7 +218,8 @@ a { text-decoration: none !important; }
     width: 100%;
     max-width: 2400px;
     margin: 0 auto;
-    aspect-ratio: 3 / 2;
+    aspect-ratio: 16 / 9;
+    max-height: 70vh;
     height: auto;
 }
 .hero-banner-wrapper {
@@ -243,12 +244,12 @@ a { text-decoration: none !important; }
     justify-content: center;
     pointer-events: none;
 }
-/* Foreground Banner Image: strictly contained, 100% visible, zero cropping */
+/* Foreground Banner Image: desktop hero filled without distortion, focal point centered */
 .hero-bg-img {
     width: 100%;
     height: 100%;
-    object-fit: contain;
-    object-position: center;
+    object-fit: cover;
+    object-position: center center;
     display: block;
 }
 .hero-overlay {
@@ -264,6 +265,10 @@ a { text-decoration: none !important; }
 .hero-content {
     position: relative;
     z-index: 4;
+}
+.hero-content .btn-joja-primary,
+.hero-content .btn-primary {
+    display: none !important;
 }
 .hero-content h1 {
     font-size: 3rem;
